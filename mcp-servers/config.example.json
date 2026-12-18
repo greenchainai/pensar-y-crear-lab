@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pensar-y-crear-lab": {
+      "command": "docker",
+      "args": ["compose","--project-directory","C:/dev/pensar-y-crear-lab","run","--rm","-T","--no-deps","mcp"]
+    }
+  }
+}

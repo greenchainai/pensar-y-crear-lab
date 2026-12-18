@@ -1,0 +1,121 @@
+name: pensar-crear-lab
+x-runtime: &runtime
+  image: pensar-crear-backend:1.0.0
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  init: true
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+x-database: &database
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_NAME: lab
+  DB_USER: lab
+  DB_PASSWORD: ${POSTGRES_PASSWORD:?Ejecuta el script setup primero}
+  DATA_DIR: /data
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lab
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ejecuta el script setup primero}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab -d lab"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    networks: [private]
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.23}
+    restart: unless-stopped
+    environment:
+      OLLAMA_HOST: "0.0.0.0:11434"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - modeldata:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks: [private, models]
+  migrate:
+    <<: *runtime
+    restart: "no"
+    command: ["python", "-m", "app.migrate"]
+    environment: *database
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [private]
+  api:
+    <<: *runtime
+    environment:
+      <<: *database
+      LAB_TOKEN: ${LAB_TOKEN:?Ejecuta el script setup primero}
+      MCP_TOKEN: ${MCP_TOKEN:?Ejecuta el script setup primero}
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+    volumes:
+      - media:/data
+    ports:
+      - "127.0.0.1:${API_PORT:-13000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    networks: [private, webnet]
+  worker:
+    <<: *runtime
+    command: ["python", "-m", "worker.main"]
+    environment: *database
+    volumes:
+      - media:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 30s
+    networks: [private]
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [webnet]
+  mcp:
+    <<: *runtime
+    profiles: [tools]
+    restart: "no"
+    command: ["python", "/app/mcp-servers/server.py"]
+    stdin_open: true
+    tty: false
+    environment:
+      API_URL: http://api:8000
+      MCP_TOKEN: ${MCP_TOKEN:?Ejecuta el script setup primero}
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [private]
+networks:
+  private:
+    internal: true
+  webnet: {}
+  models: {}
+volumes:
+  pgdata:
+  media:
+  modeldata:

@@ -21,11 +21,14 @@ class Output(Strict):
 class PlanCreate(Strict):
     segments: list[Segment] = Field(min_length=1,max_length=20)
     audio: Audio | None = None
+    preserve_original_audio: bool = True
     output: Output = Field(default_factory=Output)
 class Approval(Strict):
     plan_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
 class AIRequest(Strict):
     prompt: str = Field(min_length=5,max_length=2000)
+class EditingAIRequest(AIRequest):
+    media_ids: list[Id] | None = Field(default=None,min_length=1,max_length=60)
 class StudyRequest(Strict):
     title: str = Field(min_length=1,max_length=150)
     objective: str = Field(min_length=5,max_length=1500)

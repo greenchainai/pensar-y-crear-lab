@@ -1,6 +1,6 @@
 # Datos de ejemplo
 
-El botón **Ejemplo** genera, en el contenedor, cuatro clips originales de color uniforme de 8 segundos cada uno (360 × 640, H.264) y una pista WAV de 32 segundos con una onda sinusoidal a volumen reducido. No se distribuye material de terceros; es una señal de prueba, no música comercial. El renderer FFmpeg transforma a la resolución seleccionada.
+El botón **Generar material de prueba** genera, en el contenedor, cuatro clips originales de color uniforme de 8 segundos cada uno (360 × 640, H.264) y una pista WAV de 32 segundos con una onda sinusoidal a volumen reducido. No se distribuye material de terceros; es una señal de prueba, no música comercial. Se registran en la sección Material de prueba. Añádelos explícitamente con + al montaje (la generación no lo cambia). El renderer FFmpeg transforma a la resolución seleccionada.
 
 `request-plan.json` es una plantilla, **no** un plan listo para ejecutar: sustituya el ID tras consultar la API o la biblioteca.
 

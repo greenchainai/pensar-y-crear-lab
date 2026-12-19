@@ -1,6 +1,6 @@
 {
   "name":"pensar-y-crear-lab-web",
-  "version":"1.0.0",
+  "version":"1.0.4",
   "private":true,
   "type":"module",
   "scripts":{"dev":"vite --host 0.0.0.0","build":"vite build","preview":"vite preview"},

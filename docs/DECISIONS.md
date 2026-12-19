@@ -12,3 +12,5 @@
 | ADR-08 | Dos tokens locales | Separa usuario del agente; no sustituye autenticación multiusuario |
 | ADR-09 | PDF acotado sin vectores ni OCR | Extensión pequeña y trazable, no RAG indexado |
 | ADR-10 | Licencia pendiente del autor | No atribuir una licencia pública sin su decisión |
+| ADR-11 | Origen de medios explícito y eliminación protegida | Los archivos anteriores no se clasifican por nombre; se conservan referencias históricas |
+| ADR-12 | Audio original predeterminado en nuevos planes | PCM intermedio para concat; AAC final; planes antiguos mantienen su semántica |

@@ -6,7 +6,7 @@ Este proyecto no es un servicio público ni posee autenticación empresarial. Su
 - Puertos UI/API vinculados a 127.0.0.1. PostgreSQL y Ollama no se publican. MCP stdio bajo demanda.
 - LAB_TOKEN y MCP_TOKEN diferentes. El LAN/Internet no es un destino soportado. El token de usuario solo se guarda en memoria en la UI.
 - Verificación de pertenencia de recursos, planes y trabajos a su proyecto en todas las rutas de detalle. SQL parametrizado; no SQL que venga del modelo.
-- Borrador inmutable, hash canónico SHA-256, aprobación por usuario, exportación habilitada solo del plan aprobado; sin eliminación de originales.
+- Borrador inmutable, hash canónico SHA-256, aprobación por usuario, exportación habilitada solo del plan aprobado; eliminación de recursos no referenciados reservada al usuario, verificando el proyecto y auditando la acción.
 - Originales con nombre interno generado y hash, rutas resueltas dentro del directorio controlado. Validación de tipo mediante ffprobe y listas limitadas de protocolos/formatos. No se envían argumentos shell libremente.
 - Límites de archivos, tiempo de FFmpeg, duración, número de segmentos y cola; publicación del resultado tras verificación. Contenedores de aplicación no root, sin capacidades Linux adicionales. No se monta el socket Docker.
 - PDF fuente: seleccionados de forma explícita; contenido como dato no confiable; referencias de hallazgos contrastadas contra referencias recuperadas. Evita documentos no confiables o confidenciales.

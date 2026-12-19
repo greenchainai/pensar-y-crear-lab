@@ -3,13 +3,13 @@ import hmac
 import logging
 from fastapi import FastAPI, Depends, UploadFile, File, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, Response
 from .config import settings, require_tokens, init_storage
 from .db import tx, parse
 from .errors import LabError
-from .schemas import ProjectCreate, PlanCreate, Approval, AIRequest, StudyRequest
+from .schemas import ProjectCreate, PlanCreate, Approval, AIRequest, EditingAIRequest, StudyRequest
 from . import services as svc, ai
-from .media import safe_path
+from .media import safe_path, thumbnail
 
 log=logging.getLogger("lab")
 
@@ -18,7 +18,7 @@ async def lifespan(app):
     require_tokens();init_storage()
     yield
 
-app=FastAPI(title="Pensar y Crear Lab",version="1.0.0",description="Laboratorio local: proyectos, vídeo, IA y MCP.",lifespan=lifespan)
+app=FastAPI(title="Pensar y Crear Lab",version="1.0.4",description="Laboratorio local: proyectos, vídeo, IA y MCP.",lifespan=lifespan)
 
 @app.exception_handler(LabError)
 def handle(request:Request,exc:LabError):
@@ -48,13 +48,13 @@ def live():return {"status":"ok"}
 def ready():
     try:
         with tx() as db:
-            if not db.one("SELECT version FROM schema_migrations WHERE version=?",("001_initial.sql",)):
+            if not db.one("SELECT version FROM schema_migrations WHERE version=?",("002_media_origin.sql",)):
                 raise RuntimeError("migrations missing")
         return {"status":"ready"}
     except Exception:return JSONResponse(status_code=503,content={"status":"not_ready"})
 
 @app.get("/api/v1/session")
-def session(actor=Depends(auth)):return {"actor":actor,"version":"1.0.0"}
+def session(actor=Depends(auth)):return {"actor":actor,"version":"1.0.4"}
 
 @app.get("/api/v1/ai/status")
 def ai_status(actor=Depends(auth)):return ai.status()
@@ -79,6 +79,15 @@ def get_media(pid:str,mid:str,actor=Depends(auth)):
 @app.post("/api/v1/projects/{pid}/media",status_code=201)
 def add_media(pid:str,file:UploadFile=File(...),actor=Depends(human)):
     return svc.add_media(pid,file.file,file.filename or "unknown",actor)
+
+@app.delete("/api/v1/projects/{pid}/media/{mid}")
+def delete_media(pid:str,mid:str,actor=Depends(human)):return svc.delete_media(pid,mid,actor)
+
+@app.get("/api/v1/projects/{pid}/media/{mid}/thumbnail")
+def get_thumbnail(pid:str,mid:str,actor=Depends(human)):
+    with tx() as db:row=svc.media(db,pid,mid)
+    if row["kind"]!="video":raise LabError(422,"Solo hay miniaturas de vídeo.")
+    return Response(thumbnail(safe_path(row["storage_key"]),parse(row["meta_json"])["duration_s"]),media_type="image/jpeg",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
 @app.post("/api/v1/projects/{pid}/demo",status_code=201)
 def demo(pid:str,actor=Depends(human)):return svc.demo(pid,actor)
@@ -111,7 +120,7 @@ def approve(pid:str,plan_id:str,body:Approval,actor=Depends(human)):return svc.a
 def export(pid:str,plan_id:str,body:Approval,actor=Depends(auth)):return svc.queue(pid,plan_id,body.plan_hash,actor)
 
 @app.post("/api/v1/projects/{pid}/ai/plan",status_code=201)
-def plan(pid:str,body:AIRequest,actor=Depends(human)):return ai.plan(pid,body.prompt,actor)
+def plan(pid:str,body:EditingAIRequest,actor=Depends(human)):return ai.plan(pid,body.prompt,actor,body.media_ids)
 
 @app.post("/api/v1/projects/{pid}/ai/manifest",status_code=201)
 def manifest(pid:str,body:AIRequest,actor=Depends(human)):return ai.manifest(pid,body.prompt,actor)

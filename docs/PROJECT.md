@@ -17,7 +17,7 @@ Una persona que organiza clips y música, desea producir un MP4, y compara un pl
 | E6 opcional | Guion y documentos | Manifiesto y estudio con fuentes referenciadas |
 
 ## No incluido
-Edición cuadro a cuadro, transiciones, arrastrar clips sobre timeline gráfico, mezcla de voces originales, OCR, embeddings, acceso multiusuario, OAuth remoto, generación audiovisual, publicación en redes o despliegue público. La vista previa muestra el recurso original, no un render provisional. Solo se conserva la banda sonora que se elija; los clips se exportan sin audio original.
+Edición cuadro a cuadro, transiciones, arrastrar clips sobre timeline gráfico, OCR, embeddings, acceso multiusuario, OAuth remoto, generación audiovisual, publicación en redes o despliegue público. La vista previa muestra el recurso original, no un render provisional. La versión 1.0.4 conserva las voces originales de forma predeterminada en planes nuevos, con música opcional. No incluye edición de forma de onda ni mezcla multipista avanzada.
 
 ## Decisiones de evolución
 No añadir una función nueva antes de asegurar la cadena manual. Mantener el contrato de la API y usar la misma lógica de validación desde web y MCP. Cualquier modificación de un plan aprobado se guarda como un plan nuevo que exige otra aprobación.

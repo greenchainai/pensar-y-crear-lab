@@ -11,11 +11,11 @@ docker compose logs ollama
 Para otro modelo que admita respuestas JSON estructuradas, cambia OLLAMA_MODEL en .env, ejecuta el pull con ese nombre y `docker compose up -d api`. No cambies modelo mientras una generación esté en curso. El modelo no forma parte del ZIP. CPU por defecto; la configuración GPU depende de hardware y Docker, no se presupone.
 
 ## Flujo y límites
-La API envía a `/api/chat` el esquema Pydantic en format, un mensaje de sistema corto y los datos necesarios. Respuesta no streaming; temperatura baja, contexto configurado de 8192 tokens y límite de generación. La solicitud tiene timeout de 210 s. El modelo propone un contenido, el backend lo valida. Un resultado inválido o un ID inventado produce error, no ejecución. No existe simulación silenciosa de IA si el servicio falta.
+La interfaz envía al asistente de montaje exclusivamente los IDs presentes en la línea de tiempo y la pista musical elegida. No se envían fotogramas ni grabaciones para su interpretación. La API envía a `/api/chat` el esquema Pydantic en format, un mensaje de sistema corto y los datos necesarios. Respuesta no streaming; temperatura baja, contexto configurado de 8192 tokens y límite de generación. La solicitud tiene timeout de 210 s. El modelo propone un contenido, el backend lo valida. Un resultado inválido o un ID inventado produce error, no ejecución. No existe simulación silenciosa de IA si el servicio falta.
 
 ### Prompts sugeridos
-- Plan: «Usa clip-01.mp4 durante 8 segundos, sin audio, formato vertical 720p.»
-- Plan completo: «Ordena clip-01 a clip-04, usa la pista audio-01 con volumen 25% y formato vertical 1080p.»
+- Plan: «Utiliza el clip seleccionado durante 8 segundos, conserva las voces originales y usa formato vertical 720p.»
+- Plan completo: «Une los clips seleccionados en el orden indicado, conserva las voces y mezcla la música elegida al 25%, en formato vertical 1080p.»
 - Guion: «Cuatro escenas de 8 segundos, una voz por escena, una acción clara y un cierre. Español, continuidad visual y sonora.»
 - Estudio: «Resume las diferencias entre documentos. Cita página y fuente, separa hechos y recomendaciones.»
 

@@ -6,3 +6,7 @@
 **/dist
 backups
 *.zip
+
+.venv/
+**/.venv
+.env.tmp*

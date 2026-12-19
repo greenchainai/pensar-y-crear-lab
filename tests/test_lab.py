@@ -92,6 +92,108 @@ class TestLab(unittest.TestCase):
         self.assertGreater(len(self.get(f"/projects/{pid}/jobs/{job['id']}/download").content),1000)
         events=self.get(f"/projects/{pid}/audit").json(); self.assertIn("render.succeeded",[e["event"] for e in events])
         print("EVIDENCE render:",facts)
+    def test_upgrade_legacy_catalog(self):
+        import shutil
+        from app.db import dump,now
+        with tempfile.TemporaryDirectory() as root:
+            initial=Path(root)/"initial";initial.mkdir()
+            sql=Path(__file__).resolve().parents[1]/"database"/"migrations"
+            shutil.copyfile(sql/"001_initial.sql",initial/"001_initial.sql")
+            with patch.dict(os.environ,{"LAB_TEST_SQLITE":str(Path(root)/"legacy.sqlite")}):
+                migrate(initial)
+                with tx() as db:
+                    db.execute("INSERT INTO projects VALUES (?,?,?,?)",("legacy-p","Anterior","",now()))
+                    db.execute("INSERT INTO media_assets VALUES (?,?,?,?,?,?,?,?,?)",("legacy-v","legacy-p","clip-01.mp4","video","media/legacy.mp4",1,"abc",dump({"duration_s":8}),now()))
+                migrate(sql);migrate(sql)
+                with tx() as db:
+                    row=db.one("SELECT * FROM media_assets WHERE id=?",("legacy-v",))
+                    self.assertEqual(row["origin"],"legacy")
+                    self.assertEqual(row["name"],"clip-01.mp4")
+                    self.assertEqual(row["storage_key"],"media/legacy.mp4")
+                    self.assertEqual(db.one("SELECT COUNT(*) AS n FROM schema_migrations")["n"],2)
+
+    def test_media_origin_thumbnail_and_delete(self):
+        pid=self.make_project("Biblioteca")
+        foreign=self.make_project("Ajeno")
+        clip=self.upload(pid,self.fixtures[0])
+        self.assertEqual(clip["origin"],"imported")
+        r=self.post(f"/projects/{pid}/demo")
+        self.assertEqual(r.status_code,201,r.text)
+        demo=r.json()
+        self.assertEqual(len(demo),5)
+        self.assertTrue(all(a["origin"]=="demo" for a in demo))
+        url=f"/projects/{pid}/media/{clip['id']}"
+        thumb=self.get(url+"/thumbnail")
+        self.assertEqual(thumb.status_code,200,thumb.text[:100] if thumb.status_code!=200 else "")
+        self.assertEqual(thumb.headers["content-type"],"image/jpeg")
+        self.assertTrue(thumb.content.startswith(b"\xff\xd8"))
+        self.assertEqual(self.get(url+"/thumbnail",self.mcp).status_code,403)
+        self.assertEqual(self.client.delete("/api/v1"+url,headers=self.mcp).status_code,403)
+        self.assertEqual(self.client.delete(f"/api/v1/projects/{foreign}/media/{clip['id']}",headers=self.user).status_code,404)
+        plan={"segments":[{"media_id":clip["id"],"start_s":0,"end_s":2}]}
+        self.assertEqual(self.post(f"/projects/{pid}/plans",plan).status_code,201)
+        self.assertEqual(self.client.delete("/api/v1"+url,headers=self.user).status_code,409)
+        mid=demo[0]["id"]
+        with tx() as db:path=safe_path(db.one("SELECT storage_key FROM media_assets WHERE id=?",(mid,))["storage_key"])
+        self.assertTrue(path.exists())
+        r=self.client.delete(f"/api/v1/projects/{pid}/media/{mid}",headers=self.user)
+        self.assertEqual(r.status_code,200,r.text);self.assertTrue(r.json()["file_removed"]);self.assertFalse(path.exists())
+        self.assertEqual(self.get(f"/projects/{pid}/media/{mid}").status_code,404)
+        self.assertIn("media.deleted",[e["event"] for e in self.get(f"/projects/{pid}/audit").json()])
+        with patch("app.ai.generate",return_value=PlanCreate.model_validate({"segments":[{"media_id":demo[1]["id"],"start_s":0,"end_s":2}]})):
+            self.assertEqual(self.post(f"/projects/{pid}/ai/plan",{"prompt":"Solo este vídeo","media_ids":[clip["id"]]}).status_code,404)
+
+    def test_original_audio_and_mix(self):
+        import math, struct
+        from app.media import run
+        pid=self.make_project("Conservar voces")
+        voiced=Path(self.temp.name)/"voz.mp4"
+        run(["ffmpeg","-v","error","-y","-f","lavfi","-i","color=c=blue:s=360x640:r=30:d=2",
+             "-f","lavfi","-i","sine=frequency=700:sample_rate=48000:duration=2","-c:v","libx264","-threads","2","-c:a","aac","-shortest",str(voiced)])
+        v=self.upload(pid,voiced);silent=self.upload(pid,self.fixtures[0]);music=self.upload(pid,self.fixtures[4])
+        self.assertTrue(v["meta"]["has_audio"])
+        def render(keep,with_music,legacy=False):
+            body={"segments":[{"media_id":v["id"],"start_s":0,"end_s":2},{"media_id":silent["id"],"start_s":0,"end_s":2}],
+                  "audio":{"media_id":music["id"],"gain":.5} if with_music else None,
+                  "preserve_original_audio":keep}
+            p=self.post(f"/projects/{pid}/plans",body).json()
+            if legacy:
+                from app.db import dump
+                from hashlib import sha256
+                old=p["plan"].copy();old.pop("preserve_original_audio")
+                raw=dump(old);p["plan_hash"]=sha256(raw.encode()).hexdigest()
+                with tx() as db:db.execute("UPDATE edit_plans SET plan_json=?,plan_hash=? WHERE id=?",(raw,p["plan_hash"],p["id"]))
+            url=f"/projects/{pid}/plans/{p['id']}"
+            h={"plan_hash":p["plan_hash"]}
+            self.assertEqual(self.post(url+"/approve",h).status_code,200)
+            job=self.post(url+"/export",h);self.assertEqual(job.status_code,202,job.text);jid=job.json()["id"]
+            self.assertTrue(run_once())
+            data=self.get(f"/projects/{pid}/jobs/{jid}").json()
+            self.assertEqual(data["status"],"succeeded",data)
+            facts=data["result"];self.assertAlmostEqual(facts["duration_s"],4,delta=.1)
+            return facts,safe_path(f"exports/{jid}.mp4")
+        def strength(path,at,hz):
+            raw=run(["ffmpeg","-v","error","-ss",str(at),"-i",str(path),"-t","0.25","-vn","-ac","1","-ar","8000","-f","s16le","pipe:1"]).stdout
+            samples=struct.unpack("<"+"h"*(len(raw)//2),raw)
+            self.assertGreater(len(samples),1000)
+            re=sum(x*math.cos(2*math.pi*hz*i/8000) for i,x in enumerate(samples))
+            im=sum(x*math.sin(2*math.pi*hz*i/8000) for i,x in enumerate(samples))
+            return math.hypot(re,im)/len(samples)
+        facts,path=render(True,False)
+        self.assertTrue(facts["original_audio_preserved"])
+        self.assertGreater(strength(path,.5,700),500)
+        self.assertLess(strength(path,2.5,700),30)
+        facts,path=render(True,True)
+        self.assertTrue(facts["original_audio_preserved"])
+        self.assertGreater(strength(path,.5,700),500)
+        self.assertGreater(strength(path,.5,440),30)
+        self.assertGreater(strength(path,2.5,440),30)
+        facts,_=render(False,False)
+        self.assertFalse(facts["has_audio"])
+        facts,_=render(True,False,legacy=True)
+        self.assertFalse(facts["has_audio"])
+        print("EVIDENCE audio: voz 700 Hz y música 440 Hz presentes en mezcla, silencio entre clips y plan anterior respetado.")
+
     def test_ai_validation_mocked(self):
         pid=self.make_project("IA")
         clip=self.upload(pid,self.fixtures[0])

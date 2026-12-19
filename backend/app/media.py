@@ -89,3 +89,15 @@ def synthesize(directory: Path):
     run(["ffmpeg","-hide_banner","-loglevel","error","-nostdin","-y","-f","lavfi","-i","sine=frequency=440:sample_rate=44100:duration=32",
          "-af","volume=0.15","-c:a","pcm_s16le",str(p)],45)
     return result+[p]
+
+def thumbnail(path: Path, duration: float):
+    if not path.is_file():raise LabError(404,"Archivo no disponible.")
+    try:
+        data=run(["ffmpeg","-v","error","-nostdin","-protocol_whitelist","file","-format_whitelist",FORMATS,
+                  "-ss",str(min(.5,duration/2)),"-i",str(path),"-map","0:V:0","-frames:v","1",
+                  "-vf","scale=160:160:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                  "-an","-threads","1","-c:v","mjpeg","-f","image2pipe","pipe:1"],30).stdout
+        if not data:raise ValueError("missing frame")
+        return data
+    except (ValueError,subprocess.SubprocessError,OSError):
+        raise LabError(422,"No se pudo generar la miniatura.")

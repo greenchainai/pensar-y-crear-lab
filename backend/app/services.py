@@ -2,6 +2,9 @@
 from hashlib import sha256
 from pathlib import Path
 import tempfile
+import logging
+
+log=logging.getLogger("lab.media")
 from .db import tx, uid, now, audit, dump, parse
 from .schemas import PlanCreate
 from .errors import LabError
@@ -14,6 +17,14 @@ def required(row, message="Recurso no encontrado."):
 
 def project(db, pid):
     return required(db.one("SELECT * FROM projects WHERE id=?",(pid,)),"Proyecto no encontrado.")
+
+def lock_project(db,pid):
+    # Serializa cambios del catálogo con la creación de referencias inmutables.
+    if db.sqlite:
+        db.execute("UPDATE projects SET name=name WHERE id=?",(pid,))
+    else:
+        db.execute("SELECT id FROM projects WHERE id=? FOR UPDATE",(pid,))
+    return project(db,pid)
 
 def get_projects():
     with tx() as db:return db.all("SELECT * FROM projects ORDER BY created_at DESC LIMIT 200")
@@ -36,7 +47,8 @@ def list_media(pid):
         project(db,pid)
         return [asset_view(x) for x in db.all("SELECT * FROM media_assets WHERE project_id=? ORDER BY created_at,id",(pid,))]
 
-def add_media(pid,stream,name,actor):
+def add_media(pid,stream,name,actor,origin="imported"):
+    if origin not in ("imported","demo"):raise ValueError("invalid origin")
     with tx() as db:
         project(db,pid)
         if db.one("SELECT COUNT(*) AS n FROM media_assets WHERE project_id=?",(pid,))["n"]>=60:
@@ -45,21 +57,50 @@ def add_media(pid,stream,name,actor):
     a=store(stream,name,mid)
     try:
         with tx() as db:
-            db.execute("INSERT INTO media_assets VALUES (?,?,?,?,?,?,?,?,?)",(mid,pid,a["name"],a["kind"],a["storage_key"],a["size_bytes"],a["sha256"],dump(a["meta"]),now()))
-            audit(db,pid,actor,"media.uploaded",mid,{"kind":a["kind"],"size_bytes":a["size_bytes"]})
+            lock_project(db,pid)
+            if db.one("SELECT COUNT(*) AS n FROM media_assets WHERE project_id=?",(pid,))["n"]>=60:
+                raise LabError(409,"Límite de 60 recursos por proyecto.")
+            db.execute("INSERT INTO media_assets(id,project_id,name,kind,storage_key,size_bytes,sha256,meta_json,created_at,origin) VALUES (?,?,?,?,?,?,?,?,?,?)",(mid,pid,a["name"],a["kind"],a["storage_key"],a["size_bytes"],a["sha256"],dump(a["meta"]),now(),origin))
+            audit(db,pid,actor,"media.uploaded",mid,{"kind":a["kind"],"size_bytes":a["size_bytes"],"origin":origin})
             return asset_view(media(db,pid,mid))
     except BaseException:
         safe_path(a["storage_key"]).unlink(missing_ok=True)
         raise
 
 def demo(pid,actor):
-    with tx() as db:project(db,pid)
+    with tx() as db:
+        project(db,pid)
+        if db.one("SELECT COUNT(*) AS n FROM media_assets WHERE project_id=?",(pid,))["n"]>55:
+            raise LabError(409,"Se necesitan cinco espacios libres para generar el material de prueba.")
     with tempfile.TemporaryDirectory(prefix="lab-demo-",dir=settings().data_dir/"tmp") as work:
         paths=synthesize(Path(work))
         out=[]
         for path in paths:
-            with path.open("rb") as f:out.append(add_media(pid,f,path.name,actor))
+            with path.open("rb") as f:out.append(add_media(pid,f,path.name,actor,"demo"))
         return out
+
+def delete_media(pid,mid,actor):
+    if actor!="user":raise LabError(403,"Operación reservada al usuario.")
+    with tx() as db:
+        lock_project(db,pid)
+        row=media(db,pid,mid)
+        for saved in db.all("SELECT plan_json FROM edit_plans WHERE project_id=?",(pid,)):
+            plan=parse(saved["plan_json"])
+            if any(seg["media_id"]==mid for seg in plan["segments"]) or (plan.get("audio") or {}).get("media_id")==mid:
+                raise LabError(409,"Este recurso pertenece a un plan guardado. Se conserva para mantener su historial y reproducibilidad.")
+        for study in db.all("SELECT request_json FROM document_studies WHERE project_id=?",(pid,)):
+            if mid in parse(study["request_json"]).get("media_ids",[]):
+                raise LabError(409,"Este PDF pertenece a un estudio guardado y se conserva como evidencia.")
+        path=safe_path(row["storage_key"])
+        db.execute("DELETE FROM media_assets WHERE project_id=? AND id=?",(pid,mid))
+        audit(db,pid,actor,"media.deleted",mid,{"name":row["name"],"origin":row["origin"]})
+    # El catálogo ya está confirmado; ante fallo de disco no quedan referencias rotas.
+    try:
+        path.unlink(missing_ok=True)
+        return {"deleted":True,"file_removed":True}
+    except OSError:
+        log.warning("No se pudo eliminar el archivo huérfano del recurso %s",mid)
+        return {"deleted":True,"file_removed":False}
 
 def validate_plan(db,pid,p:PlanCreate):
     project(db,pid)
@@ -97,6 +138,7 @@ def create_plan(pid,p,actor,source="manual"):
     if source not in ("manual","ollama","mcp"):raise ValueError("invalid source")
     plan_id=uid();raw=dump(p.model_dump());digest=sha256(raw.encode()).hexdigest()
     with tx() as db:
+        lock_project(db,pid)
         facts=validate_plan(db,pid,p)
         db.execute("INSERT INTO edit_plans(id,project_id,plan_json,plan_hash,source,status,duration_s,created_at) VALUES (?,?,?,?,?,?,?,?)",
                    (plan_id,pid,raw,digest,source,"draft",facts["duration_s"],now()))

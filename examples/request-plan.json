@@ -3,5 +3,6 @@
     {"media_id":"SUSTITUIR_POR_ID_REAL","start_s":0,"end_s":8}
   ],
   "audio":null,
+  "preserve_original_audio":true,
   "output":{"preset":"vertical_720p","fps":30}
 }

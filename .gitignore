@@ -7,3 +7,6 @@ backups/
 *.sqlite*
 .pytest_cache/
 .DS_Store
+
+.venv/
+.env.tmp*

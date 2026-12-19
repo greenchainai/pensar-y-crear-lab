@@ -36,7 +36,7 @@ def get_media_info(project_id:str,media_id:str)->dict:
 
 @mcp.tool()
 def validate_editing_plan(project_id:str,plan:dict)->dict:
-    """Valida un plan estructurado: segments [{media_id,start_s,end_s}], audio {media_id,gain} o null, output {preset,fps}."""
+    """Valida un plan estructurado: segments [{media_id,start_s,end_s}], audio {media_id,gain} o null, preserve_original_audio (true por defecto), output {preset,fps}."""
     return call("POST",f"/projects/{q(project_id)}/plans/validate",plan)
 
 @mcp.tool()

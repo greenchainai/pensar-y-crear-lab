@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 from app.config import init_storage,settings
-from app.db import tx,now,audit,dump
+from app.db import tx,now,audit,dump,parse
 from app.errors import LabError
 from app.media import probe,run,safe_path,RESOLUTIONS,FORMATS
 from app.schemas import PlanCreate
@@ -60,7 +60,11 @@ def render(row):
         if saved["status"]!="approved" or saved["plan_hash"]!=row["plan_hash"]:raise LabError(409,"Aprobación no válida.")
         p=PlanCreate.model_validate_json(saved["plan_json"])
         expected=validate_plan(db,pid,p)
-        clips=[safe_path(media(db,pid,i.media_id)["storage_key"]) for i in p.segments]
+        clip_rows=[media(db,pid,i.media_id) for i in p.segments]
+        clips=[safe_path(r["storage_key"]) for r in clip_rows]
+        has_original=[bool(parse(r["meta_json"]).get("has_audio")) for r in clip_rows]
+        # Los planes aprobados antes de 1.0.4 no incluían esta opción: mantener su semántica.
+        keep_original=bool(parse(saved["plan_json"]).get("preserve_original_audio",False)) and any(has_original)
         track=safe_path(media(db,pid,p.audio.media_id)["storage_key"]) if p.audio else None
     width,height=RESOLUTIONS[p.output.preset]
     t0=time.monotonic()
@@ -71,31 +75,50 @@ def render(row):
     with tempfile.TemporaryDirectory(prefix=f"render-{jid}-",dir=settings().data_dir/"tmp") as work:
         tmp=Path(work)
         for i,(segment,path) in enumerate(zip(p.segments,clips)):
-            dest=tmp/f"part-{i:03}.mp4"
-            # Every segment is transcoded to the same size, frame rate and pixel format.
+            dest=tmp/f"part-{i:03}.mkv"
+            seconds=str(segment.end_s-segment.start_s)
+            # Mismo formato de vídeo; audio PCM intermedio evita retardos AAC entre clips.
             filt=(f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
                   f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={p.output.fps}")
-            ff(["-protocol_whitelist","file","-format_whitelist",FORMATS,"-ss",str(segment.start_s),"-i",str(path),
-                "-t",str(segment.end_s-segment.start_s),"-map","0:V:0","-an","-vf",filt,
-                "-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p","-threads","2",str(dest)])
+            args=["-protocol_whitelist","file","-format_whitelist",FORMATS,"-ss",str(segment.start_s),"-i",str(path)]
+            if keep_original and not has_original[i]:
+                args+=["-f","lavfi","-i","anullsrc=r=48000:cl=stereo"]
+            args+=["-t",seconds,"-map","0:V:0","-vf",filt,
+                   "-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p","-threads","2"]
+            if keep_original:
+                args+=["-map","0:a:0" if has_original[i] else "1:a:0",
+                       "-af",f"aresample=48000,apad,atrim=duration={seconds},asetpts=PTS-STARTPTS",
+                       "-c:a","pcm_s16le","-ar","48000","-ac","2"]
+            else:args+=["-an"]
+            ff(args+[str(dest)])
             progress(jid,5+int((i+1)/len(clips)*70))
-        (tmp/"concat.txt").write_text("".join(f"file 'part-{i:03}.mp4'\n" for i in range(len(clips))),encoding="utf-8")
-        combined=tmp/"combined.mp4"
-        ff(["-f","concat","-safe","1","-i",str(tmp/"concat.txt"),"-map","0:v:0","-c","copy",str(combined)])
+        (tmp/"concat.txt").write_text("".join(f"file 'part-{i:03}.mkv'\n" for i in range(len(clips))),encoding="utf-8")
+        combined=tmp/"combined.mkv"
+        ff(["-f","concat","-safe","1","-i",str(tmp/"concat.txt"),"-map","0:v:0"]+
+           (["-map","0:a:0"] if keep_original else [])+["-c","copy",str(combined)])
         final=tmp/"output.mp4"
+        args=["-i",str(combined)]
         if track:
-            ff(["-i",str(combined),"-protocol_whitelist","file","-format_whitelist",FORMATS,"-i",str(track),
-                "-map","0:v:0","-map","1:a:0","-t",str(expected["duration_s"]),"-c:v","copy","-c:a","aac",
-                "-af",f"volume={p.audio.gain}","-b:a","128k","-movflags","+faststart",str(final)])
-        else:
-            ff(["-i",str(combined),"-c","copy","-movflags","+faststart",str(final)])
+            args+=["-protocol_whitelist","file","-format_whitelist",FORMATS,"-i",str(track)]
+        args+=["-map","0:v:0","-t",str(expected["duration_s"]),"-c:v","copy"]
+        if track and keep_original:
+            args+=["-filter_complex",f"[0:a:0]aresample=48000,aformat=channel_layouts=stereo[voice];[1:a:0]aresample=48000,aformat=channel_layouts=stereo,volume={p.audio.gain}[music];[voice][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:latency=1[mix]","-map","[mix]"]
+        elif track:
+            args+=["-map","1:a:0","-af",f"volume={p.audio.gain}"]
+        elif keep_original:
+            args+=["-map","0:a:0"]
+        if track or keep_original:
+            args+=["-c:a","aac","-b:a","128k","-ar","48000","-ac","2"]
+        else:args+=["-an"]
+        ff(args+["-movflags","+faststart",str(final)])
         progress(jid,90)
         facts=probe(final)
         # Allow frame-rounding accumulated over segments; demo four exact 8s clips target <=0.1s.
         tolerance=max(.1,len(clips)/p.output.fps+.03)
-        if (facts["width"],facts["height"])!=(width,height) or abs(facts["duration_s"]-expected["duration_s"])>tolerance or bool(track)!=facts["has_audio"]:
+        if (facts["width"],facts["height"])!=(width,height) or abs(facts["duration_s"]-expected["duration_s"])>tolerance or bool(track or keep_original)!=facts["has_audio"]:
             raise LabError(500,"El resultado no supera las comprobaciones de duración, dimensiones o audio.")
         key=f"exports/{jid}.mp4"
+        facts["original_audio_preserved"]=keep_original
         facts["render_seconds"]=round(time.monotonic()-t0,3)
         facts["size_bytes"]=final.stat().st_size
         os.replace(final,safe_path(key))

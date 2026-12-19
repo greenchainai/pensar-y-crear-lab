@@ -2,22 +2,46 @@
 
 **De los prompts a los agentes inteligentes** · Versión 1.0.4 candidata a validación local
 
-Proyecto didáctico que acompaña el libro *Pensar y crear con IA*. Construye un montaje real de vídeo y utiliza IA local para proponer planes verificables. Incluye guiones y un estudio de PDF como extensiones separadas. Está pensado para una persona y un ordenador, no para exposición pública o producción multiusuario.
+Proyecto didáctico que acompaña el libro *Pensar y crear con IA*. Construye un montaje real de vídeo y utiliza IA local para proponer planes verificables. Incluye guiones y un estudio de PDF como extensiones separadas. El código se distribuye desde GitHub, pero la aplicación se ejecuta en tu ordenador: no es un servicio web público ni un entorno de producción multiusuario.
 
-## Inicio rápido — un solo paso
+## Obtener el proyecto desde GitHub
+
+El repositorio del laboratorio acompaña al libro *Pensar y crear con IA*. En él encontrarás el código fuente, la documentación técnica, los ejemplos, los ejercicios y el historial de cambios.
+
+**Repositorio:** [greenchainai/pensar-y-crear-lab](https://github.com/greenchainai/pensar-y-crear-lab).
+
+### Clonar el repositorio (recomendado)
+
+Instala [Git](https://git-scm.com/) si aún no lo tienes. Abre una terminal en la carpeta donde quieras guardar el proyecto y ejecuta:
+
+```bash
+git clone https://github.com/greenchainai/pensar-y-crear-lab.git
+cd pensar-y-crear-lab
+```
+
+Esta opción permite estudiar el código, desarrollar nuevas funciones y obtener las actualizaciones mediante Git.
+
+### Alternativa: descargar desde GitHub
+
+Si no quieres utilizar Git, abre la página del repositorio y selecciona **Code → Download ZIP**. Descomprime el código en una carpeta local y abre la raíz del proyecto, donde se encuentra `compose.yaml`. No es necesario instalar Git para ejecutar el proyecto desde el código descargado.
+
+## Inicio rápido — ejecutar el laboratorio
 
 **Requisito:** Docker Desktop iniciado (Windows/macOS) o Docker Engine con Compose v2 (Linux). La primera ejecución necesita conexión a Internet para descargar imágenes, dependencias y el modelo. Como referencia, reserva 8 GB de RAM para Docker y 15–25 GB de disco libre. No necesitas instalar Python, Node.js, PostgreSQL, FFmpeg u Ollama en el host, ni crear un entorno virtual o un archivo `.env` manualmente.
 
-### Windows
+### Iniciar en Windows
 
-1. Clona el repositorio o descomprime el ZIP en una carpeta local.
-2. Abre esa carpeta y haz doble clic en **INICIAR.cmd**.
+En la carpeta raíz del proyecto, haz doble clic en **INICIAR.cmd**. También puedes ejecutarlo desde PowerShell:
+
+```powershell
+.\INICIAR.cmd
+```
 
 El asistente prepara la configuración y las credenciales locales, levanta Docker Compose, descarga el modelo si falta y abre la aplicación. La primera vez puede tardar varios minutos. La ventana muestra el token de acceso local: cópialo en la pantalla de inicio. No lo compartas.
 
 Para detener la aplicación, haz doble clic en **DETENER.cmd**. Los datos se conservan.
 
-### Linux/macOS
+### Iniciar en Linux/macOS
 
 Desde la raíz del proyecto:
 
@@ -55,17 +79,32 @@ Para detener la aplicación: `docker compose down`.
 
 Opcional: prueba **Guion IA** y **Estudio documental** (PDF con texto extraíble, máximo 5 documentos por estudio).
 
-### Actualizar una instalación existente a 1.0.4
+## Actualizar el laboratorio desde GitHub
 
-Conserva una copia de seguridad de PostgreSQL, medios y tu archivo .env (ver [OPERATIONS](docs/OPERATIONS.md)). Espera a que terminen las exportaciones activas. Detén el proyecto con **DETENER.cmd** (en Linux/macOS, `docker compose down`). No borres volúmenes.
+No es necesario descargar el proyecto completo en cada actualización si has utilizado Git.
 
-Extrae este ZIP completo sobre la raíz de tu repositorio local, reemplazando los archivos existentes. No contiene .env, volúmenes, modelos, .git ni datos privados. En Windows ejecuta **INICIAR.cmd**; o, manualmente:
+1. Espera a que terminen las exportaciones activas. Haz una copia de seguridad de PostgreSQL, medios y tu archivo `.env` (ver [OPERATIONS](docs/OPERATIONS.md)).
+2. Detén el proyecto con **DETENER.cmd** (en Linux/macOS, `docker compose down`). No borres volúmenes.
+3. Desde la raíz de tu repositorio clonado, consulta el estado y, si no tienes cambios locales pendientes, descarga los cambios de la rama actual:
 
-```powershell
+```bash
+git status
+git pull --ff-only
+```
+
+Si tienes modificaciones propias, consérvalas en una rama o en commits locales y revisa cómo integrarlas antes de actualizar. No utilices comandos de restauración forzada para descartar tu trabajo.
+
+4. Ejecuta nuevamente **INICIAR.cmd** en Windows o `sh iniciar.sh` en Linux/macOS. El asistente reconstruye los servicios necesarios y aplica las migraciones. Si ya tienes la configuración local preparada, también puedes reconstruir manualmente:
+
+```bash
 docker compose up -d --build
 ```
 
-La imagen backend 1.0.4 integra una migración nueva, `002_media_origin.sql`, que añade el origen de medios sin eliminar archivos ni registros. El contenedor migrate debe terminar con código 0. Comprueba con `docker compose ps -a`. Recarga con **Ctrl + F5** y comprueba la versión 1.0.4. No uses `docker compose down -v`.
+5. Comprueba el estado con `docker compose ps -a`. El proceso `migrate` debe terminar con código 0. Recarga el navegador con **Ctrl + F5**.
+
+**Si descargaste sin Git:** descarga nuevamente el código desde GitHub, extrae el contenido sobre la misma carpeta del proyecto y conserva tu archivo `.env` y los datos. Después ejecuta el asistente de inicio.
+
+**Migración a 1.0.4:** incorpora `002_media_origin.sql`, que añade el origen de medios sin eliminar archivos ni registros. No uses `docker compose down -v`: eliminaría los volúmenes persistentes y sus datos.
 
 API: http://localhost:13000/docs · Health: http://localhost:13000/health/ready. Swagger ofrece Authorize: introduce LAB_TOKEN; las pruebas automatizadas no requieren Swagger.
 
@@ -232,7 +271,7 @@ docker compose logs -f api worker
 docker compose down
 ```
 
-Los volúmenes sobreviven a `down`. **No uses down -v** para resolver incidencias: eliminaría base, archivos y modelos. No se necesita Git para ejecutar desde el ZIP; quienes trabajen con el repositorio pueden usar Git para obtener el código y seguir su evolución.
+Los volúmenes sobreviven a `down`. **No uses down -v** para resolver incidencias: eliminaría base, archivos y modelos. Git es recomendable para seguir las actualizaciones del repositorio, pero no es necesario para ejecutar el código descargado desde GitHub.
 
 ## Problemas de arranque
 
@@ -255,7 +294,7 @@ No borres volúmenes como método de diagnóstico. El servicio `migrate` termina
 
 Ollama y el modelo son componentes distintos: el contenedor puede estar operativo aunque todavía no haya descargado el modelo. El modelo predeterminado del laboratorio es **qwen2.5:3b**.
 
-A partir del parche 1.0.2, el instalador está preparado para consultar los modelos disponibles y descargar el que falta. Si la descarga falla, la aplicación puede continuar en modo manual.
+El instalador está preparado para consultar los modelos disponibles y descargar el que falta. Si la descarga falla, la aplicación puede continuar en modo manual.
 
 Si aparece el mensaje:
 

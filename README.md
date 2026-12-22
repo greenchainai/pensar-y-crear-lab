@@ -2,6 +2,10 @@
 
 **De los prompts a los agentes inteligentes** · Versión 1.0.4 candidata a validación local
 
+
+
+**Comprar en Amazon:** https://amzn.eu/d/02CA3hi9
+
 Proyecto didáctico que acompaña el libro *Pensar y crear con IA*. Construye un montaje real de vídeo y utiliza IA local para proponer planes verificables. Incluye guiones y un estudio de PDF como extensiones separadas. El código se distribuye desde GitHub, pero la aplicación se ejecuta en tu ordenador: no es un servicio web público ni un entorno de producción multiusuario.
 
 ## Obtener el proyecto desde GitHub
